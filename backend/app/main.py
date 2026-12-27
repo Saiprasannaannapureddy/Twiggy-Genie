@@ -1,4 +1,3 @@
-import os
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -38,7 +37,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        os.getenv("FRONTEND_URL", "")
+        "https://twiggy-genie-cyan-ten.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
