@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import './App.css'
 
 const API = import.meta.env.VITE_API_URL || '/api'
+
 async function request(path, options = {}, token = '') {
   const headers = {
     'Content-Type': 'application/json',
@@ -28,7 +29,14 @@ function getArray(data) {
   if (Array.isArray(data)) return data
 
   if (data && typeof data === 'object') {
-    for (const key of ['restaurants', 'dishes', 'items', 'results', 'data', 'menu']) {
+    for (const key of [
+      'restaurants',
+      'dishes',
+      'items',
+      'results',
+      'data',
+      'menu',
+    ]) {
       if (Array.isArray(data[key])) return data[key]
     }
   }
@@ -50,6 +58,15 @@ function App() {
     diet: 'non-veg',
     default_budget: 1000,
   })
+
+  const [profile, setProfile] = useState({
+    address: '',
+    diet: 'non-veg',
+    allergens: [],
+    default_budget: 1000,
+  })
+
+  const [profileAllergens, setProfileAllergens] = useState('')
 
   const [restaurants, setRestaurants] = useState([])
   const [dishes, setDishes] = useState([])
@@ -106,9 +123,11 @@ function App() {
 
     try {
       const id = restaurant.restaurant_id || restaurant.id
+
       const data = await request(
         `/restaurants/${encodeURIComponent(id)}/menu`
       )
+
       setDishes(getArray(data))
     } catch (err) {
       setError(err.message)
@@ -128,11 +147,20 @@ function App() {
       const params = new URLSearchParams()
 
       if (search.trim()) params.set('name', search.trim())
+
       params.set('city', city)
 
-      if (filters.veg_type) params.set('veg_type', filters.veg_type)
-      if (filters.max_price) params.set('max_price', filters.max_price)
-      if (filters.jain_friendly) params.set('jain_friendly', 'true')
+      if (filters.veg_type) {
+        params.set('veg_type', filters.veg_type)
+      }
+
+      if (filters.max_price) {
+        params.set('max_price', filters.max_price)
+      }
+
+      if (filters.jain_friendly) {
+        params.set('jain_friendly', 'true')
+      }
 
       const data = await request(`/search/dishes?${params.toString()}`)
       setDishes(getArray(data))
@@ -170,7 +198,9 @@ function App() {
       })
 
       if (!data.access_token || !data.user_id) {
-        throw new Error('Login response did not contain an access token and user ID.')
+        throw new Error(
+          'Login response did not contain an access token and user ID.'
+        )
       }
 
       setToken(data.access_token)
@@ -195,6 +225,86 @@ function App() {
     setNotice('You have been logged out.')
   }
 
+  async function loadProfile() {
+    if (!isLoggedIn) {
+      setPage('auth')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+
+    try {
+      const data = await request(
+        `/auth/profile/${encodeURIComponent(userId)}`,
+        {},
+        token
+      )
+
+      const nextProfile = {
+        address: data.address || '',
+        diet: data.diet || 'non-veg',
+        allergens: Array.isArray(data.allergens)
+          ? data.allergens
+          : [],
+        default_budget: data.default_budget ?? 1000,
+      }
+
+      setProfile(nextProfile)
+      setProfileAllergens(nextProfile.allergens.join(', '))
+      setPage('profile')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault()
+
+    setLoading(true)
+    setError('')
+    setNotice('')
+
+    try {
+      const allergens = profileAllergens
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean)
+
+      const data = await request(
+        `/auth/profile/${encodeURIComponent(userId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            address: profile.address.trim(),
+            diet: profile.diet,
+            allergens,
+            default_budget: Number(profile.default_budget),
+          }),
+        },
+        token
+      )
+
+      const saved = data.profile || {
+        ...profile,
+        allergens,
+      }
+
+      setProfile(saved)
+      setProfileAllergens(
+        (saved.allergens || allergens).join(', ')
+      )
+
+      setNotice('Profile updated successfully!')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function loadCart() {
     if (!isLoggedIn) {
       setPage('auth')
@@ -211,6 +321,7 @@ function App() {
         {},
         token
       )
+
       setCart(getArray(data))
     } catch (err) {
       setError(err.message)
@@ -243,7 +354,10 @@ function App() {
         token
       )
 
-      setNotice(`${dish.name || dish.dish_name || 'Dish'} added to cart!`)
+      setNotice(
+        `${dish.name || dish.dish_name || 'Dish'} added to cart!`
+      )
+
       await loadCart()
     } catch (err) {
       setError(err.message)
@@ -261,6 +375,7 @@ function App() {
         { method: 'DELETE' },
         token
       )
+
       await loadCart()
     } catch (err) {
       setError(err.message)
@@ -280,7 +395,11 @@ function App() {
 
     const message = chatInput.trim()
 
-    setMessages((old) => [...old, { role: 'user', text: message }])
+    setMessages((old) => [
+      ...old,
+      { role: 'user', text: message },
+    ])
+
     setChatInput('')
     setLoading(true)
     setError('')
@@ -299,7 +418,10 @@ function App() {
         ...old,
         {
           role: 'assistant',
-          text: typeof data === 'string' ? data : JSON.stringify(data, null, 2),
+          text:
+            typeof data === 'string'
+              ? data
+              : JSON.stringify(data, null, 2),
         },
       ])
     } catch (err) {
@@ -352,7 +474,8 @@ function App() {
       setError(err.message)
     }
   }
-    async function refreshOrders() {
+
+  async function refreshOrders() {
     if (!isLoggedIn) {
       setPage('auth')
       return
@@ -380,71 +503,73 @@ function App() {
       }
 
       setNotice('Order history and tracking details refreshed!')
-
     } catch (err) {
       setError(err.message)
     }
   }
+
   async function selectOrder(order) {
-  setOrderId(order.order_id)
-  setError('')
-  setLoading(true)
+    setOrderId(order.order_id)
+    setError('')
+    setLoading(true)
 
-  try {
-    const data = await request(
-      `/orders/track/${encodeURIComponent(userId)}/${encodeURIComponent(order.order_id)}`,
-      {},
-      token
-    )
+    try {
+      const data = await request(
+        `/orders/track/${encodeURIComponent(userId)}/${encodeURIComponent(order.order_id)}`,
+        {},
+        token
+      )
 
-    setOrderStatus(data)
-  } catch (err) {
-    setError(err.message)
-    setOrderStatus(null)
-  } finally {
-    setLoading(false)
-  }
-}
-
-async function cancelOrder() {
-  if (!window.confirm('Are you sure you want to cancel this order?')) {
-    return
+      setOrderStatus(data)
+    } catch (err) {
+      setError(err.message)
+      setOrderStatus(null)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  setLoading(true)
-  setError('')
+  async function cancelOrder() {
+    if (!window.confirm('Are you sure you want to cancel this order?')) {
+      return
+    }
 
-  try {
-    await request(
-      `/orders/cancel/${encodeURIComponent(userId)}/${encodeURIComponent(orderId)}`,
-      { method: 'POST' },
-      token
-    )
+    setLoading(true)
+    setError('')
 
-    const latest = await request(
-      `/orders/track/${encodeURIComponent(userId)}/${encodeURIComponent(orderId)}`,
-      {},
-      token
-    )
+    try {
+      await request(
+        `/orders/cancel/${encodeURIComponent(userId)}/${encodeURIComponent(orderId)}`,
+        { method: 'POST' },
+        token
+      )
 
-    const history = await request(
-      `/orders/history/${encodeURIComponent(userId)}`,
-      {},
-      token
-    )
+      const latest = await request(
+        `/orders/track/${encodeURIComponent(userId)}/${encodeURIComponent(orderId)}`,
+        {},
+        token
+      )
 
-    setOrderStatus(latest)
-    setOrders(history.orders || [])
-    setNotice('Order cancelled successfully!')
-  } catch (err) {
-    setError(err.message)
-  } finally {
-    setLoading(false)
+      const history = await request(
+        `/orders/history/${encodeURIComponent(userId)}`,
+        {},
+        token
+      )
+
+      setOrderStatus(latest)
+      setOrders(history.orders || [])
+      setNotice('Order cancelled successfully!')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
   }
-}
+
   async function placeOrder() {
     const confirmationId =
-      confirmation?.confirmation_id || confirmation?.confirmationId
+      confirmation?.confirmation_id ||
+      confirmation?.confirmationId
 
     if (!confirmationId) {
       setError('No confirmation ID was returned by the order preview.')
@@ -466,10 +591,15 @@ async function cancelOrder() {
       )
 
       const newOrderId =
-        data.order?.order_id || data.order_id || data.id || ''
+        data.order?.order_id ||
+        data.order_id ||
+        data.id ||
+        ''
 
       if (!newOrderId) {
-        throw new Error('Order was placed, but the order ID was not returned.')
+        throw new Error(
+          'Order was placed, but the order ID was not returned.'
+        )
       }
 
       setOrderId(newOrderId)
@@ -575,6 +705,7 @@ async function cancelOrder() {
           <button onClick={() => setPage('search')}>Explore food</button>
           <button onClick={() => setPage('chat')}>AI Genie ✨</button>
           <button onClick={loadCart}>Cart 🛒</button>
+
           <button
             onClick={() => {
               if (!isLoggedIn) {
@@ -594,9 +725,15 @@ async function cancelOrder() {
 
         <div className="nav-account">
           {isLoggedIn ? (
-            <button className="outline-btn" onClick={logout}>
-              Logout
-            </button>
+            <>
+              <button onClick={loadProfile}>
+                Profile 👤
+              </button>
+
+              <button className="outline-btn" onClick={logout}>
+                Logout
+              </button>
+            </>
           ) : (
             <button
               className="primary-btn"
@@ -627,12 +764,16 @@ async function cancelOrder() {
           <>
             <section className="hero">
               <div className="hero-content">
-                <span className="eyebrow">YOUR PERSONAL FOOD COMPANION</span>
+                <span className="eyebrow">
+                  YOUR PERSONAL FOOD COMPANION
+                </span>
+
                 <h1>
                   Cravings meet
                   <br />
                   <span>their Genie.</span>
                 </h1>
+
                 <p>
                   Discover delicious food, find your perfect meal and let AI
                   make ordering easier.
@@ -645,6 +786,7 @@ async function cancelOrder() {
                   >
                     Explore food →
                   </button>
+
                   <button
                     className="outline-btn"
                     onClick={() => setPage('chat')}
@@ -658,10 +800,12 @@ async function cancelOrder() {
                     <strong>120+</strong>
                     <span>Restaurants</span>
                   </div>
+
                   <div>
                     <strong>3000+</strong>
                     <span>Food choices</span>
                   </div>
+
                   <div>
                     <strong>AI</strong>
                     <span>Personalized picks</span>
@@ -673,9 +817,11 @@ async function cancelOrder() {
                 <div className="hero-circle">
                   <span>🥗</span>
                 </div>
+
                 <div className="floating-card card-one">
                   ✨ Smart food picks
                 </div>
+
                 <div className="floating-card card-two">
                   ❤️ Made for your taste
                 </div>
@@ -685,7 +831,9 @@ async function cancelOrder() {
             <section className="section">
               <div className="section-heading">
                 <div>
-                  <span className="eyebrow">FIND YOUR NEXT FAVOURITE</span>
+                  <span className="eyebrow">
+                    FIND YOUR NEXT FAVOURITE
+                  </span>
                   <h2>Restaurants near you</h2>
                 </div>
 
@@ -693,7 +841,14 @@ async function cancelOrder() {
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                 >
-                  {['Hyderabad', 'Bengaluru', 'Mumbai', 'Delhi', 'Chennai', 'Pune'].map((c) => (
+                  {[
+                    'Hyderabad',
+                    'Bengaluru',
+                    'Mumbai',
+                    'Delhi',
+                    'Chennai',
+                    'Pune',
+                  ].map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -705,7 +860,11 @@ async function cancelOrder() {
                 {restaurants.map((restaurant, index) => (
                   <article
                     className="restaurant-card"
-                    key={restaurant.restaurant_id || restaurant.id || index}
+                    key={
+                      restaurant.restaurant_id ||
+                      restaurant.id ||
+                      index
+                    }
                   >
                     <div className="restaurant-art">
                       <span>{['🍛', '🥘', '🍜', '🍕'][index % 4]}</span>
@@ -714,8 +873,10 @@ async function cancelOrder() {
 
                     <div className="restaurant-info">
                       <h3>
-                        {restaurant.name || restaurant.restaurant_name}
+                        {restaurant.name ||
+                          restaurant.restaurant_name}
                       </h3>
+
                       <p>
                         {restaurant.cuisine || 'Delicious food'} ·{' '}
                         {restaurant.city || city}
@@ -723,6 +884,7 @@ async function cancelOrder() {
 
                       <div className="food-meta">
                         <span>⭐ {restaurant.rating ?? 'New'}</span>
+
                         <button
                           className="text-btn"
                           onClick={() => loadMenu(restaurant)}
@@ -748,18 +910,24 @@ async function cancelOrder() {
           <section className="auth-section">
             <div className="auth-card">
               <span className="auth-icon">🌿</span>
-              <span className="eyebrow">WELCOME TO TWIGGY GENIE</span>
+
+              <span className="eyebrow">
+                WELCOME TO TWIGGY GENIE
+              </span>
+
               <h2>
                 {authMode === 'login'
                   ? 'Welcome back!'
                   : 'Create your account'}
               </h2>
+
               <p>Sign in to discover food made for you.</p>
 
               <form onSubmit={authenticate}>
                 {authMode === 'signup' && (
                   <>
                     <label>Full name</label>
+
                     <input
                       required
                       value={form.name}
@@ -772,6 +940,7 @@ async function cancelOrder() {
                 )}
 
                 <label>Email address</label>
+
                 <input
                   required
                   type="email"
@@ -783,6 +952,7 @@ async function cancelOrder() {
                 />
 
                 <label>Password</label>
+
                 <input
                   required
                   minLength="8"
@@ -797,6 +967,7 @@ async function cancelOrder() {
                 {authMode === 'signup' && (
                   <>
                     <label>Delivery address</label>
+
                     <input
                       value={form.address}
                       onChange={(e) =>
@@ -806,6 +977,7 @@ async function cancelOrder() {
                     />
 
                     <label>Food preference</label>
+
                     <select
                       value={form.diet}
                       onChange={(e) =>
@@ -815,10 +987,10 @@ async function cancelOrder() {
                       <option value="veg">Vegetarian</option>
                       <option value="non-veg">Non-vegetarian</option>
                       <option value="jain">Jain</option>
-                      <option value="vegan">Vegan</option>
                     </select>
 
                     <label>Default budget (₹)</label>
+
                     <input
                       type="number"
                       min="1"
@@ -851,10 +1023,13 @@ async function cancelOrder() {
                 {authMode === 'login'
                   ? "Don't have an account?"
                   : 'Already have an account?'}
+
                 <button
                   className="text-btn"
                   onClick={() =>
-                    setAuthMode(authMode === 'login' ? 'signup' : 'login')
+                    setAuthMode(
+                      authMode === 'login' ? 'signup' : 'login'
+                    )
                   }
                 >
                   {authMode === 'login' ? 'Sign up' : 'Login'}
@@ -864,11 +1039,90 @@ async function cancelOrder() {
           </section>
         )}
 
+        {page === 'profile' && (
+          <section className="section">
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">YOUR ACCOUNT</span>
+                <h2>My Profile 👤</h2>
+                <p>Manage your delivery address and food preferences.</p>
+              </div>
+            </div>
+
+            <form className="auth-card" onSubmit={saveProfile}>
+              <label>Delivery address</label>
+
+              <input
+                required
+                value={profile.address}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    address: e.target.value,
+                  })
+                }
+                placeholder="e.g. Hyderabad, Telangana, India"
+              />
+
+              <label>Food preference</label>
+
+              <select
+                value={profile.diet}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    diet: e.target.value,
+                  })
+                }
+              >
+                <option value="veg">Vegetarian</option>
+                <option value="non-veg">Non-vegetarian</option>
+                <option value="jain">Jain</option>
+              </select>
+
+              <label>Allergens (comma-separated)</label>
+
+              <input
+                value={profileAllergens}
+                onChange={(e) =>
+                  setProfileAllergens(e.target.value)
+                }
+                placeholder="e.g. peanuts, milk"
+              />
+
+              <label>Default budget (₹)</label>
+
+              <input
+                type="number"
+                min="1"
+                required
+                value={profile.default_budget}
+                onChange={(e) =>
+                  setProfile({
+                    ...profile,
+                    default_budget: e.target.value,
+                  })
+                }
+              />
+
+              <button
+                className="primary-btn full-btn"
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? 'Saving...' : 'Save profile'}
+              </button>
+            </form>
+          </section>
+        )}
+
         {page === 'search' && (
           <section className="section">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">DISCOVER SOMETHING DELICIOUS</span>
+                <span className="eyebrow">
+                  DISCOVER SOMETHING DELICIOUS
+                </span>
                 <h2>Explore food</h2>
               </div>
             </div>
@@ -884,7 +1138,14 @@ async function cancelOrder() {
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
               >
-                {['Hyderabad', 'Bengaluru', 'Mumbai', 'Delhi', 'Chennai', 'Pune'].map((c) => (
+                {[
+                  'Hyderabad',
+                  'Bengaluru',
+                  'Mumbai',
+                  'Delhi',
+                  'Chennai',
+                  'Pune',
+                ].map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -894,7 +1155,10 @@ async function cancelOrder() {
               <select
                 value={filters.veg_type}
                 onChange={(e) =>
-                  setFilters({ ...filters, veg_type: e.target.value })
+                  setFilters({
+                    ...filters,
+                    veg_type: e.target.value,
+                  })
                 }
               >
                 <option value="">All food types</option>
@@ -908,7 +1172,10 @@ async function cancelOrder() {
                 min="1"
                 value={filters.max_price}
                 onChange={(e) =>
-                  setFilters({ ...filters, max_price: e.target.value })
+                  setFilters({
+                    ...filters,
+                    max_price: e.target.value,
+                  })
                 }
                 placeholder="Maximum price"
               />
@@ -927,7 +1194,11 @@ async function cancelOrder() {
                 Jain friendly
               </label>
 
-              <button className="primary-btn" type="submit" disabled={loading}>
+              <button
+                className="primary-btn"
+                type="submit"
+                disabled={loading}
+              >
                 {loading ? 'Searching...' : 'Search food'}
               </button>
             </form>
@@ -980,7 +1251,9 @@ async function cancelOrder() {
           <section className="section chat-section">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">YOUR AI FOOD ASSISTANT</span>
+                <span className="eyebrow">
+                  YOUR AI FOOD ASSISTANT
+                </span>
                 <h2>Chat with Twiggy Genie ✨</h2>
                 <p>Tell Genie your cravings, preferences, or budget.</p>
               </div>
@@ -994,8 +1267,11 @@ async function cancelOrder() {
                     className={`chat-message ${message.role}`}
                   >
                     <strong>
-                      {message.role === 'assistant' ? '🌿 Genie' : 'You'}
+                      {message.role === 'assistant'
+                        ? '🌿 Genie'
+                        : 'You'}
                     </strong>
+
                     <p>{message.text}</p>
                   </div>
                 ))}
@@ -1014,6 +1290,7 @@ async function cancelOrder() {
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder="What would you like to eat?"
                 />
+
                 <button
                   className="primary-btn"
                   type="submit"
@@ -1046,7 +1323,8 @@ async function cancelOrder() {
                       'Food item'
 
                     const quantity = item.quantity || 1
-                    const price = item.price ?? item.dish?.price ?? 0
+                    const price =
+                      item.price ?? item.dish?.price ?? 0
 
                     return (
                       <article
@@ -1056,7 +1334,9 @@ async function cancelOrder() {
                         <div>
                           <h3>{name}</h3>
                           <p>Quantity: {quantity}</p>
-                          <strong>₹{Number(price) * Number(quantity)}</strong>
+                          <strong>
+                            ₹{Number(price) * Number(quantity)}
+                          </strong>
                         </div>
 
                         <button
@@ -1082,6 +1362,7 @@ async function cancelOrder() {
               <div className="empty">
                 <h3>Your cart is empty</h3>
                 <p>Explore food and add your favourite dishes.</p>
+
                 <button
                   className="primary-btn"
                   onClick={() => setPage('search')}
@@ -1106,11 +1387,15 @@ async function cancelOrder() {
               <h3>{confirmation.restaurant || 'Your restaurant'}</h3>
 
               {(confirmation.items || []).map((item, index) => (
-                <div className="cart-item" key={item.dish_id || index}>
+                <div
+                  className="cart-item"
+                  key={item.dish_id || index}
+                >
                   <div>
                     <h3>{item.name}</h3>
                     <p>Quantity: {item.quantity}</p>
                   </div>
+
                   <strong>₹{item.item_total}</strong>
                 </div>
               ))}
@@ -1136,7 +1421,9 @@ async function cancelOrder() {
                 onClick={placeOrder}
                 disabled={loading}
               >
-                {loading ? 'Placing order...' : 'Confirm and place order'}
+                {loading
+                  ? 'Placing order...'
+                  : 'Confirm and place order'}
               </button>
 
               <button
@@ -1189,34 +1476,41 @@ async function cancelOrder() {
               {orderStatus && (
                 <div className="order-result">
                   <h3>Order details</h3>
+
                   <p>
                     Order ID:{' '}
                     {orderStatus.order?.order_id || orderId}
                   </p>
+
                   <p>
                     Status:{' '}
-                    {orderStatus.order?.status || orderStatus.status || 'Unknown'}
+                    {orderStatus.order?.status ||
+                      orderStatus.status ||
+                      'Unknown'}
                   </p>
+
                   <p>
                     Total: ₹
                     {orderStatus.order?.total_amount ?? '—'}
                   </p>
-                  {(orderStatus.order?.status || orderStatus.status) === 'PLACED' && (
+
+                  {(orderStatus.order?.status ||
+                    orderStatus.status) === 'PLACED' && (
                     <button
-                    className="primary-btn"
-                    onClick={cancelOrder}
-                    disabled={loading}
+                      className="primary-btn"
+                      onClick={cancelOrder}
+                      disabled={loading}
                     >
                       Cancel Order
-                      </button>
-                    )}
-                  
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
             <div className="section-heading">
               <h2>Order history</h2>
+
               <button
                 className="outline-btn"
                 onClick={refreshOrders}
@@ -1234,25 +1528,26 @@ async function cancelOrder() {
                     key={order.order_id || index}
                   >
                     <div>
-                      <h3>Order #{String(order.order_id).slice(0, 8)}</h3>
+                      <h3>
+                        Order #{String(order.order_id).slice(0, 8)}
+                      </h3>
+
                       <p>Status: {order.status || 'Unknown'}</p>
                       <p>Total: ₹{order.total_amount ?? '—'}</p>
                     </div>
 
                     <button
-                    className="outline-btn"
-                    onClick={() => selectOrder(order)}
-                    disabled={loading}
+                      className="outline-btn"
+                      onClick={() => selectOrder(order)}
+                      disabled={loading}
                     >
                       Select order
-                      </button>
+                    </button>
                   </article>
                 ))}
               </div>
             ) : (
-              <p className="empty">
-                No previous orders found.
-              </p>
+              <p className="empty">No previous orders found.</p>
             )}
           </section>
         )}
